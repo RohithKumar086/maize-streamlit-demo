@@ -67,14 +67,35 @@ class Single(nn.Module):
         return self.head(self.enc(x))
 
 
+def fetch_weights():
+    """Download vit_single_full.pt from the Hugging Face model repo.
+
+    Works both when the repo holds the single .pt file and when the .pt was unzipped before upload
+    (a .pt file is a zip archive; Windows may extract it into a vit_single_full/ folder)."""
+    import os, tempfile, zipfile
+    from huggingface_hub import hf_hub_download, snapshot_download
+    try:
+        return hf_hub_download(HF_REPO, WEIGHTS_NAME)
+    except Exception:
+        pass
+    snap = snapshot_download(HF_REPO, allow_patterns=["vit_single_full/**"])
+    root = os.path.join(snap, "vit_single_full")
+    out_path = os.path.join(tempfile.gettempdir(), WEIGHTS_NAME)
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_STORED) as out:   # rebuild the original .pt archive
+        for dp, _, fns in os.walk(root):
+            for fn in sorted(fns):
+                full = os.path.join(dp, fn)
+                out.write(full, os.path.relpath(full, root).replace(os.sep, "/"))
+    return out_path
+
+
 @st.cache_resource(show_spinner="Loading the ViT model (first time only, about 1 minute)...")
 def load_vit():
     local = HERE / WEIGHTS_NAME
     if local.exists():
         path = local
     else:
-        from huggingface_hub import hf_hub_download
-        path = hf_hub_download(HF_REPO, WEIGHTS_NAME)
+        path = fetch_weights()
     ck = torch.load(path, map_location="cpu")
     model = Single(ck["arch"])
     model.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()})
